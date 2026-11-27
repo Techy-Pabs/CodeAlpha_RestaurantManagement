@@ -5,10 +5,11 @@ Everything secret or machine-specific comes from environment variables, read
 from .env via django-environ (see .env.example).
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -119,6 +120,52 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Lagos"
 USE_I18N = True
 USE_TZ = True
+
+
+# Reservations
+# Opening hours and booking rules. Clock times are restaurant time
+# (TIME_ZONE above, Africa/Lagos). A reservation lasts
+# DEFAULT_DURATION_MINUTES and must end by CLOSING_TIME, so with the
+# defaults the last start slot is 20:30.
+
+
+def _clock_setting(name, default):
+    raw = env.str(name, default=default).strip()
+    try:
+        return datetime.strptime(raw, "%H:%M").time()
+    except ValueError:
+        raise ImproperlyConfigured(
+            f"{name} must be a 24-hour time like 11:00, not {raw!r}."
+        ) from None
+
+
+def _int_setting(name, default, minimum):
+    raw = env.str(name, default=str(default)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ImproperlyConfigured(f"{name} must be a whole number, not {raw!r}.") from None
+    if value < minimum:
+        raise ImproperlyConfigured(f"{name} must be at least {minimum}, not {value}.")
+    return value
+
+
+OPENING_TIME = _clock_setting("OPENING_TIME", "11:00")
+CLOSING_TIME = _clock_setting("CLOSING_TIME", "22:00")
+# Reservations start every SLOT_MINUTES from OPENING_TIME (11:00, 11:30, ...).
+SLOT_MINUTES = _int_setting("SLOT_MINUTES", 30, minimum=5)
+DEFAULT_DURATION_MINUTES = _int_setting("DEFAULT_DURATION_MINUTES", 90, minimum=15)
+# Furthest ahead a customer may book, and the least notice they must give.
+MAX_DAYS_AHEAD = _int_setting("MAX_DAYS_AHEAD", 30, minimum=1)
+MIN_LEAD_MINUTES = _int_setting("MIN_LEAD_MINUTES", 60, minimum=0)
+
+_open_minutes = OPENING_TIME.hour * 60 + OPENING_TIME.minute
+_close_minutes = CLOSING_TIME.hour * 60 + CLOSING_TIME.minute
+if _open_minutes + DEFAULT_DURATION_MINUTES > _close_minutes:
+    raise ImproperlyConfigured(
+        "OPENING_TIME + DEFAULT_DURATION_MINUTES must not be after CLOSING_TIME "
+        "(closing after midnight isn't supported)."
+    )
 
 
 # Static files

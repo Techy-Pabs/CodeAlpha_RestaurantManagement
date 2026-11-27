@@ -4,6 +4,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
+from config.exceptions import constraint_name
+
 from .models import DUPLICATE_USERNAME, Role
 
 User = get_user_model()
@@ -13,12 +15,6 @@ ROLE_NOT_ALLOWED = (
     "You can't choose a role. Every new account is a customer; "
     "a manager can promote staff in the admin."
 )
-
-
-def _constraint_name(exc):
-    """Name of the constraint Postgres reports for an IntegrityError, or ""."""
-    diag = getattr(exc.__cause__, "diag", None)
-    return getattr(diag, "constraint_name", None) or ""
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -78,7 +74,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         except IntegrityError as exc:
             # Two sign-ups racing past the checks above: the database
             # constraint catches the second one. Report the right field.
-            if "username" in _constraint_name(exc):
+            if "username" in constraint_name(exc):
                 raise serializers.ValidationError({"username": [DUPLICATE_USERNAME]}) from exc
             raise serializers.ValidationError({"email": [DUPLICATE_EMAIL]}) from exc
 

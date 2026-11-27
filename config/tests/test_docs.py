@@ -24,3 +24,10 @@ def test_root_redirects_to_swagger_ui(api_client):
     response = api_client.get("/")
     assert response.status_code == 302
     assert response["Location"] == reverse("swagger-ui")
+
+
+def test_schema_generates_without_warnings():
+    """drf-spectacular warns when it has to guess a body or response; treat that as a failure."""
+    from django.core.management import call_command
+
+    call_command("spectacular", "--validate", "--fail-on-warn", "--file", "/dev/null")
