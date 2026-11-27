@@ -84,6 +84,19 @@ def test_table_with_reservations_cannot_be_deleted(customer, table):
         table.delete()
 
 
+def test_customer_with_reservations_cannot_be_deleted(customer, table):
+    """History is kept: deactivate the account (is_active=False) instead."""
+    book(customer, table)
+    with pytest.raises(ProtectedError):
+        customer.delete()
+    assert Reservation.objects.filter(customer=customer).count() == 1
+
+
+def test_customer_without_reservations_can_be_deleted(customer):
+    customer.delete()
+    assert not type(customer).objects.filter(pk=customer.pk).exists()
+
+
 # --- Reservation: simple checks -----------------------------------------------
 
 

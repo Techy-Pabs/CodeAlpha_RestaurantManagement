@@ -50,8 +50,10 @@ class ReservationStatus(models.TextChoices):
 
 
 class Reservation(models.Model):
+    # PROTECT: a customer with booking history can't be deleted (deactivate
+    # the account instead), so past reservations are never silently erased.
     customer = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reservations"
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="reservations"
     )
     # PROTECT: a table with booking history can't be deleted (deactivate it).
     table = models.ForeignKey(Table, on_delete=models.PROTECT, related_name="reservations")
