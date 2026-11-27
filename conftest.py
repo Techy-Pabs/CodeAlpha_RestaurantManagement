@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from django.core.cache import cache
 from rest_framework.test import APIClient
@@ -50,4 +52,43 @@ def staff_member(django_user_model):
 def manager(django_user_model):
     return django_user_model.objects.create_user(
         username="ngozi", email="ngozi@example.com", password=PASSWORD, role="manager"
+    )
+
+
+@pytest.fixture
+def table():
+    from tables.models import Table
+
+    return Table.objects.create(number=1, seats=4)
+
+
+@pytest.fixture
+def other_table():
+    from tables.models import Table
+
+    return Table.objects.create(number=2, seats=2)
+
+
+@pytest.fixture
+def category():
+    from menu.models import MenuCategory
+
+    return MenuCategory.objects.create(name="Mains", position=1)
+
+
+@pytest.fixture
+def menu_item(category):
+    from menu.models import MenuItem
+
+    return MenuItem.objects.create(
+        category=category, name="Jollof Rice", description="Party jollof.", price=Decimal("3500.00")
+    )
+
+
+@pytest.fixture
+def ingredient():
+    from menu.models import Ingredient
+
+    return Ingredient.objects.create(
+        name="Rice", unit="g", stock_quantity=Decimal("5000"), low_stock_threshold=Decimal("1000")
     )
