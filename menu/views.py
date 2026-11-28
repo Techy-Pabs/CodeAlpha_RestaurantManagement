@@ -1,5 +1,10 @@
 from django.db.models import F, Prefetch, ProtectedError
-from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -30,8 +35,8 @@ NOT_FOUND = OpenApiResponse(description="Not found.")
 MANAGER_ERRORS = {401: UNAUTHENTICATED, 403: NOT_MANAGER}
 
 
-def _docs(name, serializer, *, deletable=False, delete_conflict=None):
-    """Swagger docs for a manager-only ModelViewSet."""
+def _docs(name, serializer, *, deletable=False, delete_conflict=None, **overrides):
+    """Swagger docs for a manager-only ModelViewSet; overrides replace single actions."""
     detail = {**MANAGER_ERRORS, 404: NOT_FOUND}
     docs = {
         "list": extend_schema(
@@ -59,6 +64,7 @@ def _docs(name, serializer, *, deletable=False, delete_conflict=None):
         if delete_conflict:
             responses[409] = OpenApiResponse(description=delete_conflict)
         docs["destroy"] = extend_schema(summary=f"Delete a {name} (managers)", responses=responses)
+    docs.update(overrides)
     return extend_schema_view(**docs)
 
 
@@ -158,12 +164,19 @@ class MenuItemViewSet(DeactivateMixin, viewsets.ModelViewSet):
         return self._deactivate()
 
 
-@_docs("recipe line", RecipeItemSerializer, deletable=True)
-@extend_schema_view(
+@_docs(
+    "recipe line",
+    RecipeItemSerializer,
+    deletable=True,
     list=extend_schema(
         summary="Recipe lines (managers); filter with ?menu_item=",
-        responses={200: RecipeItemSerializer(many=True), 400: BAD_INPUT, **MANAGER_ERRORS},
-    )
+        parameters=[OpenApiParameter("menu_item", int, description="Only this dish's recipe.")],
+        responses={
+            200: RecipeItemSerializer(many=True),
+            400: OpenApiResponse(description="menu_item is not a whole number."),
+            **MANAGER_ERRORS,
+        },
+    ),
 )
 class RecipeItemViewSet(viewsets.ModelViewSet):
     """How much of each ingredient one portion of a dish uses.
@@ -195,13 +208,20 @@ IN_USE = (
 )
 
 
-@_docs("ingredient", IngredientSerializer, deletable=True, delete_conflict=IN_USE)
-@extend_schema_view(
+@_docs(
+    "ingredient",
+    IngredientSerializer,
+    deletable=True,
+    delete_conflict=IN_USE,
     list=extend_schema(
         summary="Ingredients (managers); ?low_stock=true for those running low",
         parameters=[LowStockQuerySerializer],
-        responses={200: IngredientSerializer(many=True), 400: BAD_INPUT, **MANAGER_ERRORS},
-    )
+        responses={
+            200: IngredientSerializer(many=True),
+            400: OpenApiResponse(description="low_stock is not true or false."),
+            **MANAGER_ERRORS,
+        },
+    ),
 )
 class IngredientViewSet(viewsets.ModelViewSet):
     serializer_class = IngredientSerializer

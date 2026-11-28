@@ -238,6 +238,11 @@ SPECTACULAR_SETTINGS = {
     "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
     "SERVE_AUTHENTICATION": [],
     "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
+    # Reservations and orders both have a "status" field; name each set.
+    "ENUM_NAME_OVERRIDES": {
+        "ReservationStatusEnum": "tables.models.ReservationStatus",
+        "OrderStatusEnum": "orders.models.OrderStatus",
+    },
 }
 
 

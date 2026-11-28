@@ -85,3 +85,36 @@ class OrderItem(models.Model):
     @property
     def line_total(self):
         return self.unit_price * self.quantity
+
+
+class OrderStatusChange(models.Model):
+    """One step in an order's life. The first row (from_status "") is its creation."""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="status_changes")
+    from_status = models.CharField(max_length=20, choices=OrderStatus.choices, blank=True)
+    to_status = models.CharField(max_length=20, choices=OrderStatus.choices)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_status_changes",
+    )
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(from_status__in=[*OrderStatus.values, ""]),
+                name="orderstatuschange_from_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(to_status__in=OrderStatus.values),
+                name="orderstatuschange_to_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Order #{self.order_id}: {self.from_status or 'new'} → {self.to_status}"
