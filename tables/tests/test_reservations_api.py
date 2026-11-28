@@ -3,7 +3,9 @@
 from datetime import UTC, timedelta
 
 import pytest
+from django.db import OperationalError
 from django.urls import reverse
+from psycopg import errors
 
 from tables import booking
 from tables.models import Reservation, ReservationStatus
@@ -141,6 +143,51 @@ def test_constraint_clash_on_the_last_table_is_409(customer, other_customer, mon
     assert response.status_code == 409
     assert response.data["detail"] == "No table available at that time"
     assert Reservation.objects.count() == 1
+
+
+def _failing_create(exc):
+    def create(**kwargs):
+        raise exc
+
+    return create
+
+
+def _deadlock():
+    try:
+        raise errors.DeadlockDetected("deadlock detected")
+    except errors.DeadlockDetected as cause:
+        try:
+            raise OperationalError("deadlock detected") from cause
+        except OperationalError as exc:
+            return exc
+
+
+def test_deadlock_on_the_exclusion_check_moves_on_to_the_next_table(customer, monkeypatch):
+    """Postgres may cancel one of two clashing inserts as a deadlock: same as losing the table."""
+    first, spare = make_table(1, 2), make_table(2, 4)
+    real_create = Reservation.objects.create
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs["table"])
+        if kwargs["table"] == first:
+            raise _deadlock()
+        return real_create(**kwargs)
+
+    monkeypatch.setattr(Reservation.objects, "create", create)
+    response = book(client_for(customer))
+    assert response.status_code == 201
+    assert response.data["table"]["id"] == spare.id
+    assert calls == [first, spare]
+
+
+def test_other_database_errors_are_not_swallowed(customer, monkeypatch):
+    make_table(1, 4)
+    monkeypatch.setattr(
+        Reservation.objects, "create", _failing_create(OperationalError("server closed"))
+    )
+    with pytest.raises(OperationalError):
+        book(client_for(customer))
 
 
 # --- POST /api/reservations/: validation --------------------------------------

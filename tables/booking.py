@@ -11,13 +11,18 @@ two queries: the fitting tables, then the bookings in the time window.
 Double booking is stopped by the database (the reservation_no_overlap_per_table
 exclusion constraint), not by this code. Two customers can both see a table
 as free; the second insert then fails and book_table() tries the next table.
+
+Unlike a unique index, an exclusion constraint can also fail that second
+insert with "deadlock detected": both inserts land, each then waits for the
+other to finish, and Postgres cancels one of them. The other one goes ahead,
+so for us that is the same as losing the table, and we try the next one.
 """
 
 from collections import defaultdict
 from datetime import datetime, timedelta
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 
 from config.exceptions import Conflict, constraint_name
@@ -26,6 +31,7 @@ from .models import Reservation, ReservationStatus, Table
 
 BOOKED = ReservationStatus.BOOKED
 OVERLAP_CONSTRAINT = "reservation_no_overlap_per_table"
+DEADLOCK_DETECTED = "40P01"  # Postgres SQLSTATE
 
 NO_TABLE = "No table available at that time"
 IN_PAST = "That time has already passed."
@@ -163,5 +169,10 @@ def book_table(*, customer, party_size, starts_at, note=""):
                 )
         except IntegrityError as exc:
             if constraint_name(exc) != OVERLAP_CONSTRAINT:
+                raise
+        except OperationalError as exc:
+            # The transaction holds just this one insert, so a deadlock can
+            # only be the exclusion check racing another booking.
+            if getattr(exc.__cause__, "sqlstate", None) != DEADLOCK_DETECTED:
                 raise
     raise Conflict(NO_TABLE)
