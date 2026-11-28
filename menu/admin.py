@@ -1,12 +1,12 @@
 from django.contrib import admin
 
-from .models import Ingredient, MenuCategory, MenuItem, RecipeItem
+from .models import Ingredient, MenuCategory, MenuItem, RecipeItem, StockMovement
 
 
 @admin.register(MenuCategory)
 class MenuCategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "position")
-    list_editable = ("position",)
+    list_display = ("name", "position", "is_active")
+    list_editable = ("position", "is_active")
     search_fields = ("name",)
 
 
@@ -42,3 +42,23 @@ class RecipeItemAdmin(admin.ModelAdmin):
     list_filter = ("menu_item__category",)
     search_fields = ("menu_item__name", "ingredient__name")
     list_select_related = ("menu_item", "ingredient")
+
+
+@admin.register(StockMovement)
+class StockMovementAdmin(admin.ModelAdmin):
+    """Read-only: stock history is written by the API, never edited by hand."""
+
+    list_display = ("created_at", "ingredient", "change", "reason", "order", "created_by")
+    list_filter = ("reason", "ingredient")
+    search_fields = ("ingredient__name", "note")
+    list_select_related = ("ingredient", "order", "created_by")
+    date_hierarchy = "created_at"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

@@ -8,7 +8,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils import timezone
 
-from menu.models import RecipeItem
+from menu.models import RecipeItem, StockMovement, StockReason
 from orders.models import Order, OrderItem
 from tables.models import Reservation
 
@@ -17,6 +17,9 @@ pytestmark = pytest.mark.django_db
 MODELS = sorted(admin.site._registry, key=lambda m: m._meta.label)
 LOCAL_APPS = {"accounts", "tables", "menu", "orders"}
 LOCAL_MODELS = [m for m in MODELS if m._meta.app_label in LOCAL_APPS]
+# Admins that refuse adds on purpose (history written only by the API).
+READ_ONLY_MODELS = [StockMovement]
+ADDABLE_MODELS = [m for m in LOCAL_MODELS if m not in READ_ONLY_MODELS]
 PASSWORD = "Tr1cky-Horse-Battery"
 
 
@@ -41,6 +44,9 @@ def sample_data(customer, staff_member, table, menu_item, ingredient):
     RecipeItem.objects.create(menu_item=menu_item, ingredient=ingredient, quantity=Decimal("200"))
     order = Order.objects.create(table=table, created_by=staff_member)
     OrderItem.objects.create(order=order, menu_item=menu_item, quantity=2)
+    StockMovement.objects.create(
+        ingredient=ingredient, change=Decimal("-400"), reason=StockReason.ORDER, order=order
+    )
     return order
 
 
@@ -53,11 +59,23 @@ def test_changelist_and_search_load(admin_client_logged_in, model, sample_data):
     assert admin_client_logged_in.get(url, {"q": "1"}).status_code == 200
 
 
-@pytest.mark.parametrize("model", LOCAL_MODELS, ids=lambda m: m._meta.label)
+@pytest.mark.parametrize("model", ADDABLE_MODELS, ids=lambda m: m._meta.label)
 def test_add_page_loads(admin_client_logged_in, model):
     opts = model._meta
     url = reverse(f"admin:{opts.app_label}_{opts.model_name}_add")
     assert admin_client_logged_in.get(url).status_code == 200
+
+
+def test_stock_movements_are_read_only_in_admin(admin_client_logged_in, sample_data):
+    movement = StockMovement.objects.get()
+    add = reverse("admin:menu_stockmovement_add")
+    change = reverse("admin:menu_stockmovement_change", args=[movement.pk])
+    delete = reverse("admin:menu_stockmovement_delete", args=[movement.pk])
+    assert admin_client_logged_in.get(add).status_code == 403
+    assert admin_client_logged_in.get(delete).status_code == 403
+    # The change page opens as a read-only view; posting to it is refused.
+    assert admin_client_logged_in.get(change).status_code == 200
+    assert admin_client_logged_in.post(change, {"change": "1"}).status_code == 403
 
 
 def test_menu_item_page_shows_recipe_inline(admin_client_logged_in, sample_data, menu_item):
