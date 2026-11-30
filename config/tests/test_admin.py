@@ -8,7 +8,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils import timezone
 
-from menu.models import RecipeItem, StockMovement, StockReason
+from menu.models import Ingredient, RecipeItem, StockMovement, StockReason
 from orders.models import Order, OrderItem
 from tables.models import Reservation
 
@@ -17,8 +17,8 @@ pytestmark = pytest.mark.django_db
 MODELS = sorted(admin.site._registry, key=lambda m: m._meta.label)
 LOCAL_APPS = {"accounts", "tables", "menu", "orders"}
 LOCAL_MODELS = [m for m in MODELS if m._meta.app_label in LOCAL_APPS]
-# Admins that refuse adds on purpose (history written only by the API).
-READ_ONLY_MODELS = [StockMovement]
+# Admins that refuse adds on purpose: written only by the API's ledgered paths.
+READ_ONLY_MODELS = [Order, OrderItem, StockMovement]
 ADDABLE_MODELS = [m for m in LOCAL_MODELS if m not in READ_ONLY_MODELS]
 PASSWORD = "Tr1cky-Horse-Battery"
 
@@ -66,16 +66,89 @@ def test_add_page_loads(admin_client_logged_in, model):
     assert admin_client_logged_in.get(url).status_code == 200
 
 
-def test_stock_movements_are_read_only_in_admin(admin_client_logged_in, sample_data):
-    movement = StockMovement.objects.get()
-    add = reverse("admin:menu_stockmovement_add")
-    change = reverse("admin:menu_stockmovement_change", args=[movement.pk])
-    delete = reverse("admin:menu_stockmovement_delete", args=[movement.pk])
+def _admin_urls(model, pk):
+    opts = model._meta
+    prefix = f"admin:{opts.app_label}_{opts.model_name}"
+    return (
+        reverse(f"{prefix}_add"),
+        reverse(f"{prefix}_change", args=[pk]),
+        reverse(f"{prefix}_delete", args=[pk]),
+    )
+
+
+def _snapshot(model):
+    return list(model.objects.order_by("pk").values())
+
+
+@pytest.mark.parametrize("model", READ_ONLY_MODELS, ids=lambda m: m._meta.label)
+def test_ledgered_data_is_read_only_in_admin(admin_client_logged_in, sample_data, model):
+    obj = model.objects.first()
+    add, change, delete = _admin_urls(model, obj.pk)
+    before = _snapshot(model)
+
     assert admin_client_logged_in.get(add).status_code == 403
+    assert admin_client_logged_in.post(add, {}).status_code == 403
     assert admin_client_logged_in.get(delete).status_code == 403
+    assert admin_client_logged_in.post(delete, {"post": "yes"}).status_code == 403
     # The change page opens as a read-only view; posting to it is refused.
-    assert admin_client_logged_in.get(change).status_code == 200
-    assert admin_client_logged_in.post(change, {"change": "1"}).status_code == 403
+    view = admin_client_logged_in.get(change)
+    assert view.status_code == 200
+    assert b'name="_save"' not in view.content
+    assert admin_client_logged_in.post(change, {"quantity": "99"}).status_code == 403
+
+    assert _snapshot(model) == before
+
+
+@pytest.mark.parametrize("model", READ_ONLY_MODELS, ids=lambda m: m._meta.label)
+def test_bulk_delete_action_is_not_offered(admin_client_logged_in, sample_data, model):
+    opts = model._meta
+    url = reverse(f"admin:{opts.app_label}_{opts.model_name}_changelist")
+    response = admin_client_logged_in.post(
+        url,
+        {"action": "delete_selected", "_selected_action": [o.pk for o in model.objects.all()]},
+    )
+    assert b"delete_selected" not in admin_client_logged_in.get(url).content
+    assert response.status_code in (200, 302)
+    assert model.objects.exists()
+
+
+def test_order_page_shows_items_without_edit_fields(admin_client_logged_in, sample_data):
+    response = admin_client_logged_in.get(
+        reverse("admin:orders_order_change", args=[sample_data.pk])
+    )
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert "Jollof Rice" in content
+    assert "7000.00" in content  # line total and order total (2 x 3500)
+    # No editable item rows and no empty "add another" row.
+    assert 'name="items-0-quantity"' not in content
+    assert 'name="items-__prefix__-menu_item"' not in content
+    assert 'name="status"' not in content
+
+
+def test_ingredient_stock_cannot_be_edited_in_admin(admin_client_logged_in, ingredient):
+    url = reverse("admin:menu_ingredient_change", args=[ingredient.pk])
+    page = admin_client_logged_in.get(url)
+    assert page.status_code == 200
+    assert b'name="stock_quantity"' not in page.content
+    response = admin_client_logged_in.post(
+        url,
+        {"name": "Rice", "unit": "g", "stock_quantity": "999999", "low_stock_threshold": "800"},
+    )
+    assert response.status_code == 302
+    ingredient.refresh_from_db()
+    assert ingredient.stock_quantity == Decimal("5000")  # unchanged, no unrecorded change
+    assert ingredient.low_stock_threshold == Decimal("800")  # other fields still editable
+    assert not StockMovement.objects.exists()
+
+
+def test_new_ingredient_from_admin_starts_with_no_stock(admin_client_logged_in):
+    response = admin_client_logged_in.post(
+        reverse("admin:menu_ingredient_add"),
+        {"name": "Palm oil", "unit": "ml", "stock_quantity": "5000", "low_stock_threshold": "0"},
+    )
+    assert response.status_code == 302
+    assert Ingredient.objects.get(name="Palm oil").stock_quantity == 0
 
 
 def test_menu_item_page_shows_recipe_inline(admin_client_logged_in, sample_data, menu_item):
@@ -85,15 +158,6 @@ def test_menu_item_page_shows_recipe_inline(admin_client_logged_in, sample_data,
     assert response.status_code == 200
     assert b"recipe_items-TOTAL_FORMS" in response.content
     assert b"Rice" in response.content
-
-
-def test_order_page_shows_items_inline(admin_client_logged_in, sample_data):
-    response = admin_client_logged_in.get(
-        reverse("admin:orders_order_change", args=[sample_data.pk])
-    )
-    assert response.status_code == 200
-    assert b"items-TOTAL_FORMS" in response.content
-    assert b"Jollof Rice" in response.content
 
 
 def test_admin_can_promote_a_customer_to_manager(admin_client_logged_in, customer):

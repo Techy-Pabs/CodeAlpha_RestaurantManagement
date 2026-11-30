@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from config.admin_utils import ReadOnlyAdminMixin
+
 from .models import Ingredient, MenuCategory, MenuItem, RecipeItem, StockMovement
 
 
@@ -27,9 +29,14 @@ class MenuItemAdmin(admin.ModelAdmin):
 
 @admin.register(Ingredient)
 class IngredientAdmin(admin.ModelAdmin):
+    """Stock is shown but not editable here: it changes only through the API
+    (opening stock, restocks, orders and cancellations), which records every
+    change as a stock movement."""
+
     list_display = ("name", "unit", "stock_quantity", "low_stock_threshold", "low_on_stock")
     list_filter = ("unit",)
     search_fields = ("name",)
+    readonly_fields = ("stock_quantity",)
 
     @admin.display(boolean=True, description="Low on stock")
     def low_on_stock(self, obj):
@@ -45,7 +52,7 @@ class RecipeItemAdmin(admin.ModelAdmin):
 
 
 @admin.register(StockMovement)
-class StockMovementAdmin(admin.ModelAdmin):
+class StockMovementAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     """Read-only: stock history is written by the API, never edited by hand."""
 
     list_display = ("created_at", "ingredient", "change", "reason", "order", "created_by")
@@ -53,12 +60,3 @@ class StockMovementAdmin(admin.ModelAdmin):
     search_fields = ("ingredient__name", "note")
     list_select_related = ("ingredient", "order", "created_by")
     date_hierarchy = "created_at"
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False

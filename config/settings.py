@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "tables",
     "menu",
     "orders",
+    "reports",
 ]
 
 MIDDLEWARE = [
