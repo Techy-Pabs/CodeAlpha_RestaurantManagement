@@ -16,6 +16,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env(
     DEBUG=(bool, False),
     ALLOWED_HOSTS=(list, []),
+    SECURE_COOKIES=(bool, False),
+    SECURE_SSL_REDIRECT=(bool, False),
     DATABASE_CONN_MAX_AGE=(int, 60),
 )
 # Read key=value pairs from .env into the environment (real env vars win).
@@ -27,6 +29,33 @@ SECRET_KEY = env("SECRET_KEY")
 JWT_SIGNING_KEY = env("JWT_SIGNING_KEY")
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
+
+
+def env_list(name):
+    """Comma-separated env var as a list, ignoring spaces and empty items."""
+    return [item.strip() for item in env.str(name, default="").split(",") if item.strip()]
+
+
+# Full origins (scheme + host) allowed to send POST forms, such as the admin
+# login, e.g. https://your-app.onrender.com. Django checks this on HTTPS.
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
+
+# Render's proxy terminates HTTPS and forwards plain HTTP, adding
+# X-Forwarded-Proto: https. This tells Django to trust that header, so
+# request.is_secure() is right and the HTTPS redirect doesn't loop.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Redirect every HTTP request to HTTPS. Off by default for local use.
+SECURE_SSL_REDIRECT = env("SECURE_SSL_REDIRECT")
+# Render's health check calls the container directly over plain HTTP, so
+# the health endpoint must answer instead of redirecting.
+SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
+if SECURE_SSL_REDIRECT:
+    # Tell browsers to use HTTPS only for this host. One day to start, so a
+    # mistake wears off quickly. No subdomains and no preload list.
+    SECURE_HSTS_SECONDS = 60 * 60 * 24
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+    SECURE_HSTS_PRELOAD = False
 
 
 # Application definition
@@ -85,14 +114,19 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 
-# Database (PostgreSQL 16 from docker-compose.yml locally)
+# Database (PostgreSQL 16 from docker-compose.yml locally, Neon in production)
 
+# Works with Neon's connection string as given: query options such as
+# sslmode=require and channel_binding=require are passed to the driver.
 DATABASES = {
     "default": env.db("DATABASE_URL"),
 }
-# Reuse a connection for up to this many seconds (0 = reconnect every request).
+# Reuse a connection for up to this many seconds instead of reconnecting on
+# every request (a TLS handshake to Neon costs noticeable time). 0 closes
+# it after each request.
 DATABASES["default"]["CONN_MAX_AGE"] = env("DATABASE_CONN_MAX_AGE")
-# Check a reused connection before using it, replacing it if it was closed.
+# Check a reused connection before using it. Neon closes idle connections
+# when it pauses the database, and this replaces them instead of failing.
 DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 
 
@@ -184,6 +218,15 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Warnings and errors (including the traceback of any 500) go to the
+# console, where Docker and Render collect them.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+}
+
 
 # Proxies in front of the app, for finding the client's IP when throttling.
 # Unset (or empty) keeps DRF's default; 0 means "ignore X-Forwarded-For".
@@ -253,3 +296,8 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     # No page of this site may be shown inside a frame (clickjacking).
     X_FRAME_OPTIONS = "DENY"
+    # Cookies only over HTTPS. Off by default so the admin login still works
+    # over plain HTTP locally (e.g. the Docker setup on localhost:8004).
+    # Set SECURE_COOKIES=True once the site is served over HTTPS.
+    SESSION_COOKIE_SECURE = env("SECURE_COOKIES")
+    CSRF_COOKIE_SECURE = env("SECURE_COOKIES")

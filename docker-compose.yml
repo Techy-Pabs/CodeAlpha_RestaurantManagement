@@ -1,6 +1,7 @@
-# Local development database. Host ports: Postgres 5437; the dev server runs
-# on the host at 8004 (python manage.py runserver 8004).
+# Local development. Host ports: Postgres 5437, the API 8004.
 # Other CodeAlpha tasks use 5434/8001, 5435/8002 and 5436/8003.
+# The web container and "python manage.py runserver 8004" both use port
+# 8004, so run one or the other.
 name: codealpha_restaurant
 
 services:
@@ -19,6 +20,24 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  web:
+    build: .
+    env_file: .env
+    environment:
+      # .env points at localhost:5437 for running on the host. Inside the
+      # Docker network the database is the "db" service on port 5432.
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    ports:
+      - "8004:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   postgres_data:
