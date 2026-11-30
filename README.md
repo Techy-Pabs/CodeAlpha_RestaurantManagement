@@ -1,8 +1,13 @@
 # CodeAlpha Restaurant Management
 
 [![CI](https://github.com/Techy-Pabs/CodeAlpha_RestaurantManagement/actions/workflows/ci.yml/badge.svg)](https://github.com/Techy-Pabs/CodeAlpha_RestaurantManagement/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/live%20demo-onrender.com-46e3b7)](https://codealpha-restaurant-usxa.onrender.com)
 
-**Live demo:** coming soon.
+**Live demo:** https://codealpha-restaurant-usxa.onrender.com (it opens the
+Swagger docs at [/api/docs/](https://codealpha-restaurant-usxa.onrender.com/api/docs/)).
+It runs on Render's free plan, which sleeps when idle, so the first load can
+take up to a minute. The demo data is reset on each restart, so changes you
+make to it don't last.
 
 A REST API for running a small restaurant: tables and reservations, the
 menu and its recipes, ingredient stock, orders and sales reports. I built it
